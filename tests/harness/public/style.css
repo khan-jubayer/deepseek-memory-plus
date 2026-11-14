@@ -1,0 +1,212 @@
+/* Minimal styling for the mock site. Not part of the extension. */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --panel: #f5f6f8;
+  --line: #dfe2e8;
+  --text: #15171c;
+  --muted: #666d7a;
+  --user: #e9efff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1d21;
+    --panel: #26272c;
+    --line: #3a3c44;
+    --text: #f1f2f5;
+    --muted: #a3a8b3;
+    --user: #2c3550;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font: 14px/1.5 system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+#app {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 340px;
+  height: 100vh;
+}
+#sidebar,
+#debug {
+  background: var(--panel);
+  padding: 12px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#sidebar {
+  border-right: 1px solid var(--line);
+}
+#debug {
+  border-left: 1px solid var(--line);
+}
+#debug h3 {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+#debug pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 11px;
+  margin: 0;
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  max-height: 55vh;
+  overflow: auto;
+}
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0;
+}
+#session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  overflow: auto;
+}
+.session-item {
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button {
+  font: inherit;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+#chat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+#chat-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+#chat-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.spacer {
+  flex: 1;
+}
+#messages {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ds-message {
+  max-width: 78%;
+}
+.ds-message.is-user {
+  align-self: flex-end;
+}
+.fbb737a4 {
+  background: var(--user);
+  padding: 8px 12px;
+  border-radius: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ds-markdown-paragraph {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+}
+.ds-think {
+  color: var(--muted);
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+}
+.md-code-block {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 0 0 8px;
+  overflow: hidden;
+}
+.md-code-block-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 10px;
+  background: var(--panel);
+  font-size: 12px;
+  color: var(--muted);
+}
+.md-code-block pre {
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  font-size: 12px;
+}
+.msg-action {
+  font-size: 11px;
+  padding: 1px 6px;
+  margin-top: 4px;
+  color: var(--muted);
+}
+#composer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+#chat-input {
+  flex: 1 1 320px;
+  font: inherit;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  resize: vertical;
+}
+.ds-dropdown-menu {
+  position: fixed;
+  left: 12px;
+  bottom: 52px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px;
+  min-width: 190px;
+  z-index: 50;
+}
+.ds-dropdown-menu-option {
+  display: flex;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ds-dropdown-menu-option:hover,
+.ds-dropdown-menu-option--hover {
+  background: var(--panel);
+}

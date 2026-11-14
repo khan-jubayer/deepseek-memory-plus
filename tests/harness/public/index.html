@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DeepSeek mock</title>
+    <!--
+      Load order mirrors the real extension at document_start:
+      1. the MAIN-world shim, before any page script;
+      2. a stand-in for the chrome.* extension API;
+      3. the content script (it shares this world here, which is fine for testing).
+    -->
+    <script src="/ext/injected.js"></script>
+    <script src="/harness/chrome-stub.js"></script>
+    <script src="/ext/content.js"></script>
+    <link rel="stylesheet" href="/ext/content.css" />
+    <link rel="stylesheet" href="/harness/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <button id="new-chat" type="button">New chat</button>
+        <div id="session-list"></div>
+        <button id="user-menu-button" type="button">Account menu</button>
+      </aside>
+
+      <main id="chat">
+        <header id="chat-header">
+          <span id="chat-title">New chat</span>
+          <span class="spacer"></span>
+          <button id="load-raw" type="button" title="Render history without passing through the extension, like the site's own cache">Load raw history</button>
+          <button id="share" type="button">Share</button>
+        </header>
+        <div id="messages"></div>
+        <form id="composer">
+          <textarea id="chat-input" rows="2" placeholder="Message the mock"></textarea>
+          <label><input id="opt-search" type="checkbox" /> Search</label>
+          <label><input id="opt-think" type="checkbox" /> DeepThink</label>
+          <button id="send" type="submit">Send</button>
+          <span id="edit-hint" hidden>Editing message <b id="edit-id"></b> <button id="edit-cancel" type="button">cancel</button></span>
+        </form>
+      </main>
+
+      <aside id="debug">
+        <h3>What the server received</h3>
+        <p class="hint">The last prompt exactly as it arrived, context block included.</p>
+        <pre id="debug-received">(nothing yet)</pre>
+        <h3>Status</h3>
+        <pre id="debug-status"></pre>
+      </aside>
+    </div>
+    <script src="/harness/client.js"></script>
+  </body>
+</html>
