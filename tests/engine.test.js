@@ -93,7 +93,28 @@ test("engine: failed sends, outside text and renamed proposals", async () => {
   await tick();
   assert.equal(store.state.memories.pet, undefined);
 
-  // 4. Renaming a proposal onto an existing key is refused.
+  // 4. The page fallback defers to the stream. A block the page shows that
+  // the answer did not contain (the model drafted it in its reasoning) is
+  // not offered, during the reply or after it.
+  await store.update("settings", (s) => ({ ...s, saveMode: "ask" }));
+  const draft = [{ key: "drafted", value: "Only in the reasoning", importance: "called" }];
+  call({ t: "send", id: "8", kind: "completion", url: "u", body: body({ parent_message_id: 8 }) });
+  engine.offerFromPage(draft);
+  call({ t: "chunk", id: "8", text: sse("Noted.") }); call({ t: "end", id: "8", status: 200 });
+  engine.offerFromPage(draft);
+  await tick();
+  assert.equal(store.state.pending.some((p) => p.key === "drafted"), false);
+  // When the stream cannot be read, what the page showed is used.
+  call({ t: "send", id: "9", kind: "completion", url: "u", body: body({ parent_message_id: 10 }) });
+  engine.offerFromPage([{ key: "shown", value: "Seen on the page", importance: "called" }]);
+  call({ t: "chunk", id: "9", text: "data: {\"something\":\"else\"}\n\n" }); call({ t: "end", id: "9", status: 200 });
+  await tick();
+  assert.equal(store.state.pending.some((p) => p.key === "shown"), true);
+  engine.offerFromPage([{ key: "late", value: "Rendered after the stream ended", importance: "called" }]);
+  await tick();
+  assert.equal(store.state.pending.some((p) => p.key === "late"), true);
+
+  // 5. Renaming a proposal onto an existing key is refused.
   const pid = store.state.pending.find((p) => p.key === "boss").pid;
   assert.equal(await engine.acceptProposal(pid, { key: "name" }), false);
   assert.equal(store.state.memories.name.value, "Ada");

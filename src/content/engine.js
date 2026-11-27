@@ -52,6 +52,29 @@ const requests = new Map();
  * @type {Map<string, boolean>}
  */
 const outsideText = new Map();
+/**
+ * Per conversation: whether the last reply stream seen in this tab could be
+ * read. The page fallback is only used when it could not.
+ * @type {Map<string, boolean>}
+ */
+const streamRead = new Map();
+/**
+ * Items the page fallback found while a reply was still streaming, kept
+ * until the stream ends and it is known whether they are needed.
+ * @type {Map<string, Array<{ key: string, value: string, importance: string }>>}
+ */
+const heldFromPage = new Map();
+
+function setCapped(map, key, value) {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > 50) map.delete(map.keys().next().value);
+}
+
+function replyInFlight(sessionId) {
+  for (const request of requests.values()) if (request.sessionId === sessionId) return true;
+  return false;
+}
 /** @type {Map<string, string[]>} last prompts per conversation, memory only */
 const recentPrompts = new Map();
 
@@ -368,12 +391,20 @@ function onEnd(msg) {
   // Status 0 is a network failure or an abort. With no reply text at all the
   // request did not get through; with some, the user stopped the reply.
   const failed = status >= 400 || (status === 0 && !request.received);
+  const sid = request.sessionId || "";
+  const held = heldFromPage.get(sid);
+  if (!replyInFlight(request.sessionId)) heldFromPage.delete(sid);
   if (failed) {
     undoSend(request);
     return;
   }
 
   const readable = Boolean(result && result.ok && typeof result.answer === "string" && result.answer.trim());
+  if (sid) setCapped(streamRead, sid, readable);
+  if (!readable && held && captureAllowed(request.sessionId)) {
+    // The stream could not be read, so what the page showed is all there is.
+    offer(held, request.sessionId, { ask: request.outside });
+  }
   // Only a complete, successful reply that cannot be read says anything about the format.
   if (readable || (status >= 200 && status < 300)) {
     const before = health().level;
@@ -464,13 +495,25 @@ export function offer(items, sessionId, { ask = false } = {}) {
 }
 
 /**
- * Items read from the page (dom-guard). Same conditions as the stream capture.
+ * Items read from the page (dom-guard). The page cannot tell the model's
+ * answer from its reasoning, and the stream can, so the page is only a
+ * fallback: its items are used when this tab saw the reply stream of this
+ * conversation and could not read it. While a reply is still streaming they
+ * are held until that is known. Otherwise they are ignored: either the stream
+ * already offered them, or they were never part of the answer.
  * @param {Array<{ key: string, value: string, importance: string }>} items
  */
 export function offerFromPage(items) {
   const sessionId = currentSessionId();
+  if (!sessionId || !Array.isArray(items) || !items.length) return;
   if (!captureAllowed(sessionId)) return;
-  offer(items, sessionId, { ask: outsideText.get(sessionId || "") === true });
+  if (replyInFlight(sessionId)) {
+    const held = heldFromPage.get(sessionId) || [];
+    setCapped(heldFromPage, sessionId, [...held, ...items].slice(-10));
+    return;
+  }
+  if (streamRead.get(sessionId) !== false) return;
+  offer(items, sessionId, { ask: outsideText.get(sessionId) === true });
 }
 
 function recordFrom(proposal, existing, now) {

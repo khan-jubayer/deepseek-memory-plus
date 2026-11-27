@@ -282,8 +282,16 @@ streaming code block grows. Ours are hidden by setting
 `data-dsm-hidden` on the `.md-code-block` element (CSS:
 `[data-dsm-hidden]{display:none !important}`), synchronously in the
 MutationObserver callback so it never paints. When the code parses and the
-nonce matches, the items go through the same proposal path. The two sources
-are de-duplicated by proposal id.
+nonce matches, the items are handed to the engine.
+
+The page cannot tell the answer from the reasoning (with DeepThink on, the
+model sometimes drafts the save block in its reasoning, and the site renders
+that as a code block too), and the stream can. So the engine uses page items
+only when this tab saw the reply stream of the conversation and could not read
+it. Items found while a reply is still streaming are held until the stream
+ends. In every other case they are ignored: the stream already offered them,
+or they were never part of the answer. Hiding is unaffected: a drafted block
+in the reasoning is hidden like any other.
 
 ### 6.3 Proposals
 
