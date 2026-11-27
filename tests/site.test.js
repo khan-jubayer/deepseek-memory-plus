@@ -87,3 +87,20 @@ test("sessionIdFromPath returns null elsewhere", () => {
     assert.equal(sessionIdFromPath(path), null, String(path));
   }
 });
+
+test("carriesOutsideText: web search or attached files", async () => {
+  const { carriesOutsideText } = await import("../src/core/site.js");
+  assert.equal(carriesOutsideText(JSON.stringify({ prompt: "hi", search_enabled: true })), true);
+  assert.equal(carriesOutsideText(JSON.stringify({ prompt: "hi", ref_file_ids: ["f1"] })), true);
+  assert.equal(carriesOutsideText(JSON.stringify({ prompt: "hi", search_enabled: false, ref_file_ids: [] })), false);
+  assert.equal(carriesOutsideText(JSON.stringify({ prompt: "hi" })), false);
+  // Only real switches count, not look-alikes.
+  assert.equal(carriesOutsideText(JSON.stringify({ search_enabled: "true", ref_file_ids: "f1" })), false);
+});
+
+test("carriesOutsideText never throws on bad input", async () => {
+  const { carriesOutsideText } = await import("../src/core/site.js");
+  for (const bad of [undefined, null, "", "not json", "[]", "null", "42", {}, 7]) {
+    assert.equal(carriesOutsideText(bad), false);
+  }
+});

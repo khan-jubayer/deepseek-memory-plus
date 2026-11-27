@@ -2,38 +2,54 @@
  * Background service worker for DeepSeek Memory.
  *
  * Responsibilities:
- * - Fetch remote skill URLs (GitHub READMEs, raw files, etc.)
- *   on behalf of the content script (avoids CORS restrictions).
+ * - Fetch a skill from a URL the user typed, on behalf of the content script.
+ * - Open the panel when the extension icon is clicked.
+ *
+ * The extension asks for no host permission beyond chat.deepseek.com, so this
+ * fetch is an ordinary cross-origin request: it only succeeds for hosts that
+ * allow it (raw.githubusercontent.com does; most web pages do not). The reply
+ * carries a `code` so the UI can say which of these happened.
  */
+
+const MAX_SKILL_BYTES = 1024 * 1024;
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || !message.type) return false;
 
-  // ── Fetch remote skill URL ──
-  // The content script cannot fetch arbitrary URLs due to CORS.
-  // The background service worker is not subject to CORS, so it
-  // acts as a proxy to fetch the content and return it.
   if (message.type === "DSM_FETCH_SKILL_URL") {
     const rawUrl = String(message.url || "").trim();
-    if (!rawUrl) {
-      sendResponse({ success: false, error: "No URL provided." });
+    let protocol = "";
+    try {
+      protocol = new URL(rawUrl).protocol;
+    } catch {
+      protocol = "";
+    }
+    if (protocol !== "https:" && protocol !== "http:") {
+      sendResponse({ success: false, code: "invalid", error: "Not a web address." });
       return false;
     }
 
-    const fetchUrl = normalizeSkillUrl(rawUrl);
-
-    fetch(fetchUrl, {
+    fetch(normalizeSkillUrl(rawUrl), {
       headers: { "Accept": "text/plain, text/markdown, text/html, */*" },
       redirect: "follow",
+      credentials: "omit",
     })
       .then(async (res) => {
         if (!res.ok) {
-          sendResponse({ success: false, error: `HTTP ${res.status}: ${res.statusText}` });
+          sendResponse({ success: false, code: "http", status: res.status, error: `HTTP ${res.status}` });
+          return;
+        }
+        if (Number(res.headers.get("content-length")) > MAX_SKILL_BYTES) {
+          sendResponse({ success: false, code: "too-big", error: "Too large." });
           return;
         }
 
         const contentType = res.headers.get("content-type") || "";
         let text = await res.text();
+        if (text.length > MAX_SKILL_BYTES) {
+          sendResponse({ success: false, code: "too-big", error: "Too large." });
+          return;
+        }
 
         // If HTML, try to extract main text content
         if (contentType.includes("text/html")) {
@@ -42,17 +58,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
         text = text.trim();
         if (!text) {
-          sendResponse({ success: false, error: "Fetched content is empty." });
+          sendResponse({ success: false, code: "empty", error: "Fetched content is empty." });
           return;
         }
 
-        // Derive a name from the URL
-        const name = deriveSkillName(rawUrl);
-
-        sendResponse({ success: true, name, content: text });
+        sendResponse({ success: true, name: deriveSkillName(rawUrl), content: text });
       })
       .catch((err) => {
-        sendResponse({ success: false, error: String(err.message || err) });
+        // fetch rejects with a TypeError both when the network is down and
+        // when the host does not allow cross-origin reads.
+        sendResponse({ success: false, code: "blocked", error: String((err && err.message) || err) });
       });
 
     return true; // Keep message channel open for async response
@@ -87,12 +102,13 @@ function normalizeSkillUrl(url) {
     return `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${blobMatch[4]}`;
   }
 
-  // GitHub repo root: https://github.com/user/repo → raw README
+  // GitHub repo root: https://github.com/user/repo → raw README of the
+  // default branch, whatever it is called ("HEAD" resolves to it).
   const repoMatch = url.match(
-    /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/?$/
+    /^https?:\/\/github\.com\/([^/]+)\/([^/?#]+?)(?:\.git)?\/?$/
   );
   if (repoMatch) {
-    return `https://raw.githubusercontent.com/${repoMatch[1]}/${repoMatch[2]}/main/README.md`;
+    return `https://raw.githubusercontent.com/${repoMatch[1]}/${repoMatch[2]}/HEAD/README.md`;
   }
 
   // Already raw.githubusercontent.com or any other URL — pass through

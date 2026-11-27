@@ -61,6 +61,28 @@ export function isStreamKind(kind) {
 }
 
 /**
+ * True when a request body says the reply may draw on text that is not the
+ * user's own: web search is switched on, or files are attached. A reply to
+ * such a request can carry instructions from that outside text, so a memory
+ * it proposes is never saved without asking.
+ * Never throws: anything unreadable is false.
+ * @param {unknown} body  raw JSON request body
+ * @returns {boolean}
+ */
+export function carriesOutsideText(body) {
+  if (typeof body !== "string" || body === "") return false;
+  try {
+    const parsed = JSON.parse(body);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    const has = (key) => Object.prototype.hasOwnProperty.call(parsed, key);
+    if (has("search_enabled") && parsed.search_enabled === true) return true;
+    return has("ref_file_ids") && Array.isArray(parsed.ref_file_ids) && parsed.ref_file_ids.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The conversation id of a page path such as `/a/chat/s/<id>`, or null on
  * the new-chat route and anywhere else.
  * @param {unknown} pathname

@@ -49,7 +49,8 @@ async function init() {
 
   // Alt+M opens the panel.
   window.addEventListener("keydown", (e) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "m" || e.key === "M")) {
+    // e.code as well: on some layouts Alt changes the character that e.key reports.
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyM" || e.key === "m" || e.key === "M")) {
       e.preventDefault();
       window.dispatchEvent(new CustomEvent("dsm:open"));
     }

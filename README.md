@@ -9,7 +9,8 @@ private memory and custom skills. This is a personal rebuild of
 
 - **Nothing is saved without your say-so.** When DeepSeek proposes a memory you
   get a card with Save, Edit and Dismiss. (You can switch to automatic saving,
-  with Undo, or turn saving off.)
+  with Undo, or turn saving off. Even then, a reply that used web search or
+  attached files still asks first.)
 - **Your message is never changed.** The extension only adds a block after what
   you typed.
 - **Memories stay inside the extension.** The page only ever sees the text
@@ -22,6 +23,8 @@ private memory and custom skills. This is a personal rebuild of
 - **Activity tab** shows exactly what was added to each message.
 - **Backup and restore** as one JSON file.
 - **No network requests**, except when you import a skill from a URL you type.
+  That works for GitHub links and raw text files; most ordinary web pages do
+  not let an extension read them, so paste the text instead.
 
 ## Install
 

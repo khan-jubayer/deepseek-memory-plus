@@ -145,7 +145,12 @@
     try {
       const response = await chrome.runtime.sendMessage({ type: "DSM_FETCH_SKILL_URL", url: address });
       if (!response || !response.success) {
-        return showUrlError(String((response && response.error) || t("skillList.urlFetchFailed")));
+        const code = response && response.code;
+        if (code === "blocked") return showUrlError(t("v2.skills.urlBlocked"));
+        if (code === "too-big") return showUrlError(t("v2.skills.urlTooBig"));
+        if (code === "http") return showUrlError(t("v2.skills.urlNotFound", { status: response.status }));
+        if (code === "empty") return showUrlError(t("skillList.urlEmptyContent"));
+        return showUrlError(t("skillList.urlFetchFailed"));
       }
       const content = String(response.content || "").trim();
       if (!content) return showUrlError(t("skillList.urlEmptyContent"));

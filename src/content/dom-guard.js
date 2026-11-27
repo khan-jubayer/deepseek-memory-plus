@@ -100,20 +100,39 @@ function checkTextNode(node) {
 
 // ── 1. Save blocks ────────────────────────────────────────────────────────
 
+/**
+ * The first few non-blank characters of an element's text, read without
+ * building the whole string. This runs on every change inside every code
+ * block while a reply streams, so it must not cost more as the block grows.
+ */
+function codeStart(element, wanted = 12) {
+  if (!element) return "";
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let out = "";
+  let node;
+  while (out.length < wanted && (node = walker.nextNode())) {
+    out += out ? node.data : node.data.trimStart();
+  }
+  return out;
+}
+
 function checkCodeBlock(block) {
   const pre = block.querySelector("pre");
-  const code = pre ? pre.textContent || "" : "";
-  const start = code.trimStart();
 
   if (!block.hasAttribute(HIDDEN)) {
-    const banner = block.querySelector(".md-code-block-banner-wrap, .md-code-block-banner");
-    const label = banner ? banner.textContent || "" : "";
-    const ours =
-      (label.includes(SAVE_LABEL) && (start === "" || start.startsWith("{"))) || /^\{\s*"dsm"/.test(start);
+    const head = codeStart(pre);
+    let ours = /^\{\s*"dsm"/.test(head);
+    if (!ours && (head === "" || head.startsWith("{"))) {
+      const banner = block.querySelector(".md-code-block-banner-wrap, .md-code-block-banner");
+      ours = Boolean(banner) && (banner.textContent || "").includes(SAVE_LABEL);
+    }
     if (!ours) return;
     block.setAttribute(HIDDEN, "");
   }
 
+  // Ours: the block is short, so reading all of it is cheap.
+  const code = pre ? pre.textContent || "" : "";
+  const start = code.trimStart();
   if (!start || block.dataset.dsmRead === code) return;
   const nonce = getNonce();
   if (!nonce) return;

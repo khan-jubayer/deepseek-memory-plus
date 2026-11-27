@@ -30,14 +30,20 @@ Every module must preserve these. Reviewers check them.
    prompt is a complete context block carrying this install's own nonce.
 3. **The page sees only what is sent.** Settings, memories, skills and the
    ledger stay in the isolated world. The MAIN-world shim holds no user data.
-4. **Nothing is saved without consent** when `saveMode` is `"ask"`.
+4. **Nothing is saved without consent** when `saveMode` is `"ask"`. In
+   `"auto"`, a reply to a request that had web search on or files attached
+   still asks: the model knows the nonce, so text it read from outside can
+   make it write a valid save block.
 5. **Capture is strict.** Proposals come only from the assistant's answer text
    (never the user's message, never reasoning text) and only from a save block
    whose `dsm` field equals this install's nonce.
 6. **Send once.** A memory is sent again in the same conversation only if its
-   `updatedAt` changed.
+   `updatedAt` changed, or if the request that carried it did not get through.
 7. **No network.** The only network request the extension makes is the
-   user-initiated "import skill from URL" fetch in the background worker.
+   user-initiated "import skill from URL" fetch in the background worker. It
+   is an ordinary cross-origin request without credentials (the extension has
+   no host permission beyond chat.deepseek.com), so it works for hosts that
+   allow it, such as raw.githubusercontent.com, and is capped at 1 MB.
 8. **Quiet.** No `console` output in production paths.
 
 ## 3. Layout
@@ -225,6 +231,13 @@ whitespace; `skipWhenSearch` is on and `search_enabled` is true. If the body is
 not JSON, or `prompt` is not a string for a `completion`/`edit` request, the
 report's reason is `"unrecognised-format"` and the health indicator turns amber.
 
+The ledger is stored when the request is planned. If the request then fails
+(`end` with status 400 or above, or status 0 with no reply text at all), the
+engine puts the previous ledger back, keeping any per-chat switches changed in
+the meantime, unless a later message has already built on it. Status 0 with
+some reply text is the user stopping the reply: the prompt was delivered, so
+nothing is undone.
+
 ### 5.3 Choosing memories
 
 Eligible: `enabled`, and (label is `""` or `ledger.labels` is null or includes
@@ -263,7 +276,9 @@ not `memoryOff`, and the conversation's ledger has `protocolTurn > 0`.
 
 `dom-guard.js` watches for `.md-code-block` elements. A block is **ours** when
 its banner text contains `dsm-save` and its code is empty or starts with `{`,
-or when its code starts with `{"dsm"`. Ours are hidden by setting
+or when its code starts with `{"dsm"`. Only the first few characters of the
+code are read to decide this, so the check costs the same however long a
+streaming code block grows. Ours are hidden by setting
 `data-dsm-hidden` on the `.md-code-block` element (CSS:
 `[data-dsm-hidden]{display:none !important}`), synchronously in the
 MutationObserver callback so it never paints. When the code parses and the
@@ -284,7 +299,11 @@ placeholders (the protocol's own example text), then:
 
 `saveMode: "ask"`: append to `dsm_pending` and show a card (Save, Edit,
 Dismiss; for `similarKey` also "Replace that one"). `"auto"`: save at once and
-show a toast with Undo. Saving or dismissing adds the `pid` to `dsm_seen`.
+show a toast with Undo, except when the conversation's latest request had
+`search_enabled: true` or a non-empty `ref_file_ids` (`carriesOutsideText` in
+`site.js`; `continue` and `resume` inherit the value): then it is handled as
+`"ask"`. Editing a proposal's key to that of another existing memory is
+refused. Saving or dismissing adds the `pid` to `dsm_seen`.
 A saved model memory gets `source: "model"` and the chat's single active label
 if exactly one is active, otherwise no label.
 
@@ -445,6 +464,7 @@ SITE_NOTES_DATE = "2026-11-13"
 classifyUrl(url, base) -> "completion" | "edit" | "regenerate" | "continue" | "resume" | "history" | "share" | null
 isStreamKind(kind) -> boolean
 sessionIdFromPath(pathname) -> string | null
+carriesOutsideText(body) -> boolean          // search_enabled === true, or ref_file_ids not empty
 
 // handshake.js
 startHandshake({ role, target, onReady, timeoutMs = 5000, random }) -> { cancel() }
@@ -468,8 +488,9 @@ Health shown on the pill and in Activity:
 
 - red: no handshake ("Not connected to the page. Reload the tab.") or the
   extension context is invalid ("The extension was updated. Reload the tab.");
-- amber: a `completion`/`edit` request had no usable `prompt`, or two replies
-  in a row ended with no readable answer text ("DeepSeek may have changed its
+- amber: a `completion`/`edit` request had no usable `prompt`, or two
+  successful replies in a row ended with no readable answer text (failed and
+  aborted requests do not count) ("DeepSeek may have changed its
   format. Memory may not be working.");
 - green otherwise.
 

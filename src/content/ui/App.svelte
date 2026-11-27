@@ -11,7 +11,7 @@
   let panelOpen = $state(false);
   let panelTab = $state("general");
 
-  let showCards = $derived(ui.settings.saveMode === "ask" && ui.pending.length > 0 && !panelOpen);
+  let showCards = $derived(ui.settings.saveMode !== "off" && ui.pending.length > 0 && !panelOpen);
   let position = $derived(
     ["bottom-right", "bottom-left", "top-right"].includes(ui.settings.pillPosition) ? ui.settings.pillPosition : "bottom-right"
   );

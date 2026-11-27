@@ -1,7 +1,7 @@
 <script>
   import * as engine from "../engine.js";
   import { sanitizeKey, cleanValue } from "../../core/ids.js";
-  import { toast } from "./ui-state.svelte.js";
+  import { ui, toast } from "./ui-state.svelte.js";
   import { t } from "../../lib/i18n.svelte.js";
 
   /** `proposal` is one item of store.state.pending. */
@@ -48,6 +48,10 @@
     const cleanText = cleanValue(value);
     if (!cleanKey || !cleanText) {
       toast(t("v2.memory.needKeyValue"));
+      return;
+    }
+    if (cleanKey !== proposal.key && Object.prototype.hasOwnProperty.call(ui.memories, cleanKey)) {
+      toast(t("v2.memory.keyExists", { key: cleanKey }));
       return;
     }
     return run(async () => {

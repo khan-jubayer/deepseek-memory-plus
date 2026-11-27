@@ -6,14 +6,13 @@
  * Clicking the entry dispatches a `dsm:open` event, which App.svelte
  * picks up to open our DSM drawer panel.
  *
- * Robust Multi-Language Support (fixes Issue #1):
- * - Checks comprehensive multi-lingual labels for "Download App", "Settings", and "Log out".
- * - Smart multi-tier fallback placement (after App Download, after Settings, or before Log out).
- * - Structural heuristics to ensure it only attaches to the user/settings dropdown.
- * - Dynamic entry label localization based on active language.
+ * The entry is only added to a dropdown that is recognised as the account
+ * menu, by one of its own items: "Download App", "Settings" or "Log out", in
+ * the languages listed below. A dropdown that matches none of them is left
+ * alone; the panel still opens from the floating button, the extension icon
+ * and Alt+M.
  */
 
-const ENTRY_ID = "dsm-settings-entry";
 const ENTRY_CLASS = "dsm-settings-entry";
 
 // Multi-language keywords for the "Download mobile App" item
@@ -164,16 +163,8 @@ function injectEntry(menu) {
   if (logoutOption) {
     const entry = buildEntry();
     logoutOption.parentNode.insertBefore(entry, logoutOption);
-    return;
   }
-
-  // Tier 4: Fallback heuristic — if menu has >= 2 options and is in a popover/dropdown,
-  // insert before the last option (which is typically logout) or at the end
-  if (options.length >= 2) {
-    const lastOpt = options[options.length - 1];
-    const entry = buildEntry();
-    lastOpt.parentNode.insertBefore(entry, lastOpt);
-  }
+  // No anchor: this is not a menu we recognise, so nothing is added to it.
 }
 
 /**
@@ -218,7 +209,6 @@ function getLocalizedMenuLabel() {
  */
 function buildEntry() {
   const opt = document.createElement("div");
-  opt.id = ENTRY_ID;
   opt.className = "ds-dropdown-menu-option ds-dropdown-menu-option--none " + ENTRY_CLASS;
   opt.setAttribute("role", "menuitem");
   opt.setAttribute("tabindex", "0");

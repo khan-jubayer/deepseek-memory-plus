@@ -13,7 +13,7 @@ import { planSend, newLedger } from "../core/planner.js";
 import { createStreamAssembler } from "../core/sse.js";
 import { extractProposals, classifyProposal, proposalId } from "../core/proposals.js";
 import { stripFromJson } from "../core/blocks.js";
-import { sessionIdFromPath, isStreamKind } from "../core/site.js";
+import { sessionIdFromPath, isStreamKind, carriesOutsideText } from "../core/site.js";
 import { sanitizeKey, cleanValue, normalizeImportance } from "../core/ids.js";
 
 const MAX_ACTIVITY = 30;
@@ -41,8 +41,17 @@ function emptyDraft() {
 }
 
 const listeners = new Set();
-/** @type {Map<string, { kind: string, sessionId: string | null, capture: boolean, assembler: any }>} */
+/**
+ * @type {Map<string, { kind: string, sessionId: string | null, capture: boolean, assembler: any,
+ *   outside: boolean, received: boolean, undo: { id: string, before: object | null, turns: number, lastAt: number } | null, entry: object | null }>}
+ */
 const requests = new Map();
+/**
+ * Per conversation: whether its latest request had web search on or files
+ * attached. A memory proposed by such a reply always asks first.
+ * @type {Map<string, boolean>}
+ */
+const outsideText = new Map();
 /** @type {Map<string, string[]>} last prompts per conversation, memory only */
 const recentPrompts = new Map();
 
@@ -155,6 +164,13 @@ function captureAllowed(sessionId) {
   return ledger.protocolTurn > 0;
 }
 
+function noteOutside(sessionId, value) {
+  if (!sessionId) return;
+  outsideText.delete(sessionId);
+  outsideText.set(sessionId, value);
+  if (outsideText.size > 50) outsideText.delete(outsideText.keys().next().value);
+}
+
 function sessionIdFromBody(body) {
   try {
     const parsed = JSON.parse(body);
@@ -174,7 +190,20 @@ function onSend(msg) {
     // regenerate / continue / resume: nothing to add, but watch the reply.
     if (isStreamKind(kind)) {
       const sessionId = sessionIdFromBody(msg.body) || currentSessionId();
-      remember(id, { kind, sessionId, capture: captureAllowed(sessionId), assembler: createStreamAssembler() });
+      // continue / resume carry no switches of their own: they go on with the same reply.
+      const outside =
+        kind === "regenerate" ? carriesOutsideText(msg.body) : outsideText.get(sessionId || "") === true;
+      noteOutside(sessionId, outside);
+      remember(id, {
+        kind,
+        sessionId,
+        capture: captureAllowed(sessionId),
+        assembler: createStreamAssembler(),
+        outside,
+        received: false,
+        undo: null,
+        entry: null,
+      });
     }
     return null;
   }
@@ -198,9 +227,14 @@ function onSend(msg) {
   const report = plan.report || {};
   const sessionId = report.sessionId || sessionGuess;
 
+  /** What to put back if the request never reaches DeepSeek. */
+  let undo = null;
   if (plan.ledger) {
-    const isNew = !store.state.sessions[plan.ledger.id];
+    const before = store.state.sessions[plan.ledger.id] || null;
+    const isNew = !before;
     store.putSession(plan.ledger).catch(() => {});
+    const stored = store.state.sessions[plan.ledger.id];
+    if (stored) undo = { id: stored.id, before, turns: stored.turns, lastAt: stored.lastAt };
     if (isNew) {
       // The draft controls now belong to this conversation.
       live.draft = emptyDraft();
@@ -221,7 +255,9 @@ function onSend(msg) {
   }
 
   rememberPrompt(sessionId, msg.body);
-  log({
+  const outside = carriesOutsideText(msg.body);
+  noteOutside(sessionId, outside);
+  const entry = {
     at: Date.now(),
     kind,
     sessionId,
@@ -234,9 +270,19 @@ function onSend(msg) {
     promptChars: report.promptChars || 0,
     addedChars: report.addedChars || 0,
     notes: report.notes || [],
-  });
+  };
+  log(entry);
 
-  remember(id, { kind, sessionId, capture: captureAllowed(sessionId), assembler: createStreamAssembler() });
+  remember(id, {
+    kind,
+    sessionId,
+    capture: captureAllowed(sessionId),
+    assembler: createStreamAssembler(),
+    outside,
+    received: false,
+    undo,
+    entry,
+  });
 
   return typeof plan.body === "string" ? { body: plan.body } : null;
 }
@@ -279,7 +325,36 @@ function log(entry) {
 function onChunk(msg) {
   const request = requests.get(String(msg.id || ""));
   if (!request || typeof msg.text !== "string") return;
+  if (msg.text) request.received = true;
   request.assembler.feed(msg.text);
+}
+
+/**
+ * The request never reached DeepSeek, or was refused: forget that its
+ * memories and skills were sent, so the next message carries them again.
+ * Per-chat switches changed in the meantime are kept.
+ */
+function undoSend(request) {
+  const undo = request.undo;
+  if (!undo) return;
+  const current = store.state.sessions[undo.id];
+  // A later message already built on this ledger: leave it alone.
+  if (!current || current.turns !== undo.turns || current.lastAt !== undo.lastAt) return;
+  const base = undo.before || { ...current, turns: 0, protocolTurn: 0, sent: {}, skills: {}, injected: false };
+  store
+    .putSession({
+      ...base,
+      memoryOff: current.memoryOff,
+      labels: current.labels,
+      skillOverrides: current.skillOverrides,
+    })
+    .catch(() => {});
+  emit("chat");
+  const at = request.entry ? live.activity.indexOf(request.entry) : -1;
+  if (at !== -1 && request.entry.action === "injected") {
+    live.activity[at] = { ...request.entry, notes: [...request.entry.notes, "request-failed-will-resend"] };
+    emit("activity");
+  }
 }
 
 function onEnd(msg) {
@@ -290,10 +365,17 @@ function onEnd(msg) {
 
   const result = request.assembler.finish();
   const status = Number(msg.status) || 0;
-  const httpOk = status === 0 || (status >= 200 && status < 300);
+  // Status 0 is a network failure or an abort. With no reply text at all the
+  // request did not get through; with some, the user stopped the reply.
+  const failed = status >= 400 || (status === 0 && !request.received);
+  if (failed) {
+    undoSend(request);
+    return;
+  }
 
-  if (httpOk) {
-    const readable = Boolean(result && result.ok && typeof result.answer === "string" && result.answer.trim());
+  const readable = Boolean(result && result.ok && typeof result.answer === "string" && result.answer.trim());
+  // Only a complete, successful reply that cannot be read says anything about the format.
+  if (readable || (status >= 200 && status < 300)) {
     const before = health().level;
     live.unreadable = readable ? 0 : live.unreadable + 1;
     if (health().level !== before) emit("health");
@@ -302,7 +384,7 @@ function onEnd(msg) {
   if (!request.capture || !usable() || !result || typeof result.answer !== "string") return;
   // Settings may have changed while the reply was streaming.
   if (!captureAllowed(request.sessionId)) return;
-  offer(extractProposals(result.answer, store.state.meta.nonce), request.sessionId);
+  offer(extractProposals(result.answer, store.state.meta.nonce), request.sessionId, { ask: request.outside });
 }
 
 function onHistory(msg) {
@@ -333,8 +415,9 @@ function onShare(msg) {
  * the page fallback; the two are de-duplicated by proposal id.
  * @param {Array<{ key: string, value: string, importance: string }>} items  already sanitised
  * @param {string | null} sessionId
+ * @param {{ ask?: boolean }} [options]  ask: show a card even when saving is automatic
  */
-export function offer(items, sessionId) {
+export function offer(items, sessionId, { ask = false } = {}) {
   if (!Array.isArray(items) || !items.length || !usable()) return;
   const { settings, memories, seen, pending, sessions } = store.state;
   if (!settings.enabled || settings.saveMode === "off") return;
@@ -365,7 +448,9 @@ export function offer(items, sessionId) {
   }
   if (!fresh.length) return;
 
-  if (settings.saveMode === "auto") {
+  // A reply that drew on web results or files can carry someone else's
+  // instructions, so what it proposes is never saved unseen.
+  if (settings.saveMode === "auto" && !ask) {
     autoSave(fresh).catch(() => {});
     return;
   }
@@ -385,7 +470,7 @@ export function offer(items, sessionId) {
 export function offerFromPage(items) {
   const sessionId = currentSessionId();
   if (!captureAllowed(sessionId)) return;
-  offer(items, sessionId);
+  offer(items, sessionId, { ask: outsideText.get(sessionId || "") === true });
 }
 
 function recordFrom(proposal, existing, now) {
@@ -448,6 +533,14 @@ export async function acceptProposal(pid, edits = {}) {
   const key = sanitizeKey(edits.key ?? proposal.key);
   const value = cleanValue(edits.value ?? proposal.value);
   if (!key || !value) return false;
+  // A renamed proposal must not silently overwrite another memory.
+  if (
+    key !== proposal.key &&
+    key !== edits.replaceKey &&
+    Object.prototype.hasOwnProperty.call(store.state.memories, key)
+  ) {
+    return false;
+  }
   const final = {
     ...proposal,
     key,
