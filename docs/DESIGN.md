@@ -30,6 +30,10 @@ Every module must preserve these. Reviewers check them.
    prompt is a complete context block carrying this install's own nonce.
 3. **The page sees only what is sent.** Settings, memories, skills and the
    ledger stay in the isolated world. The MAIN-world shim holds no user data.
+   The UI is mounted in a closed shadow root, so the page's scripts cannot
+   read what the panel shows (memories, skills, and the nonce in the activity
+   log). The page can still observe keyboard and pointer events that happen
+   inside it.
 4. **Nothing is saved without consent** when `saveMode` is `"ask"`. In
    `"auto"`, a reply to a request that had web search on or files attached
    still asks: the model knows the nonce, so text it read from outside can
@@ -488,7 +492,12 @@ startHandshake({ role, target, onReady, timeoutMs = 5000, random }) -> { cancel(
   keeps the in-memory activity log (last 30 entries; never written to disk)
   and the health state, and applies proposals.
 - `dom-guard.js` is the page fallback (6.2 and 7).
-- `ui/` is Svelte 5. Tabs: General, Memory, Skills, Activity, Backup. A
+- `ui/` is Svelte 5, mounted by `mount.js` in a closed shadow root on
+  `<div id="dsm-root">`. The stylesheet is loaded twice: by the manifest into
+  the page (custom properties, `[data-dsm-hidden]`, the account-menu entry)
+  and, adapted by `shadow-css.js`, into the shadow root (`#dsm-root` becomes
+  `:host`, `body.dark .x` becomes `:host-context(body.dark) .x`).
+  Tabs: General, Memory, Skills, Activity, Backup. A
   floating button (the "pill") gives per-chat controls and shows health. Cards
   ask about proposed memories.
 

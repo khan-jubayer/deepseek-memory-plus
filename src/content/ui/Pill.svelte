@@ -54,15 +54,27 @@
     if (open && event.key === "Escape") open = false;
   }
 
-  function onPointer(event) {
-    if (open && wrap && !wrap.contains(event.target)) open = false;
+  // The UI lives in a closed shadow root, so at the window a press inside it
+  // is reported with the shadow host as its target, wherever it landed. The
+  // wrapper's own listener runs first and says whether the press was ours.
+  let pressedInside = false;
+
+  function onPointer() {
+    const inside = pressedInside;
+    pressedInside = false;
+    if (open && !inside) open = false;
   }
 
   onMount(() => {
     // The panel can also be opened from the site menu or with Alt+M.
     const close = () => (open = false);
     window.addEventListener("dsm:open", close);
-    return () => window.removeEventListener("dsm:open", close);
+    const mark = () => (pressedInside = true);
+    if (wrap) wrap.addEventListener("pointerdown", mark);
+    return () => {
+      window.removeEventListener("dsm:open", close);
+      if (wrap) wrap.removeEventListener("pointerdown", mark);
+    };
   });
 </script>
 
